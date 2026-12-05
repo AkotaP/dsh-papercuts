@@ -28,7 +28,7 @@ PTC下，`run_code` 的预算默认 120 秒（上限 600 秒），到期会中�
 
 ## 宿主与系统
 
-**Windows ACL 修复**：windows-acl 沙箱用一次系统调用同时写目录权限和完整性标签，标签需要 `WRITE_OWNER`。当 workspace-write的工作区准备失败时，插件会给当前用户在该工作区根补上 `(WD,WO)` 并重试一次。
+**Windows ACL 修复**：windows-acl 沙箱用一次系统调用同时写目录权限和完整性标签，标签需要 `WRITE_OWNER`。当 workspace-write的工作区准备失败时，插件会给当前用户在该工作区根补上 `(WO)` 并重试一次。
 
 - 每个工作区每个进程最多一次。
 - 修复前把原 ACL 文本存到 `%DSH_HOME%\dsh-papercuts\acl-backups\`。

@@ -184,7 +184,7 @@ test('the health route is anonymous, loopback friendly and reports every feature
   assert.equal(body.loaded, true)
   assert.deepEqual(body.features.layoutMemory, { half: 'client', enabled: true })
   assert.deepEqual(body.features.ptc, { patched: true, options: { ask: true, approval: true, jobs: true, agent: true, terminal: true } })
-  assert.deepEqual(body.features.aclRepair, { armed: process.platform === 'win32', enabled: true, repaired: [] })
+  assert.deepEqual(body.features.aclRepair, { armed: false, enabled: true, repaired: [] })
 })
 
 test('a profile without the services still loads and reports inactive features', async () => {
@@ -278,6 +278,21 @@ test('each PTC option lifts the budget for its own call only', async () => {
   assert.equal(runtime.resolve.call(runtime, { program: 'await tools.job_output({ job_id: "j", wait: true })', timeoutMs: 120000 }).timeoutMs, 120000)
 })
 
+test('armed turns on only once the wrapper is installed', async () => {
+  const { createAclGuard } = await import(HOST)
+  const report = { armed: false, repaired: [] }
+  const guard = createAclGuard({ platform: 'win32', report })
+  assert.equal(report.armed, false)
+  createAclGuard({ platform: 'win32', report: { armed: false, repaired: [] } }).wrap({})
+  const linux = { armed: false, repaired: [] }
+  createAclGuard({ platform: 'linux', report: linux }).wrap({ confine: () => {} })
+  assert.equal(linux.armed, false)
+  const restore = guard.wrap(fakeSandbox(0))
+  assert.equal(report.armed, true)
+  restore()
+  assert.equal(report.armed, false)
+})
+
 test('the ACL repair follows its switch', async () => {
   const { createAclGuard } = await import(HOST)
   const { calls, run } = fakeCommands()
@@ -299,7 +314,7 @@ test('only the windows-acl workspace-grant failure is classified for repair', as
   assert.equal(isWorkspaceGrantFailure(new Error('boom')), false)
 })
 
-test('the repair grants WD+WO to the signed-in SID and audits the old ACL', async () => {
+test('the repair grants WO to the signed-in SID and audits the old ACL', async () => {
   const { createAclGuard } = await import(HOST)
   const { calls, run } = fakeCommands()
   const report = { armed: false, repaired: [] }
@@ -307,13 +322,13 @@ test('the repair grants WD+WO to the signed-in SID and audits the old ACL', asyn
   const root = 'E:\\ws'
   const result = await guard.repair(root)
   assert.deepEqual(result, { ok: true })
-  assert.equal(report.armed, true)
+  assert.equal(report.armed, false, 'armed follows the wrapper, not the platform')
   assert.deepEqual(report.repaired, [root])
   assert.equal(calls.length, 3)
   assert.ok(calls[0].program.endsWith('whoami.exe'))
   assert.ok(calls[1].program.endsWith('icacls.exe'))
   assert.deepEqual(calls[1].args, [root])
-  assert.deepEqual(calls[2].args, [root, '/grant', '*S-1-5-21-976423000-1514336836-1992540057-1001:(WD,WO)'])
+  assert.deepEqual(calls[2].args, [root, '/grant', '*S-1-5-21-976423000-1514336836-1992540057-1001:(WO)'])
   const directory = join(HOME, 'dsh-papercuts', 'acl-backups')
   assert.equal(existsSync(directory), true)
   const audit = readdirSync(directory).filter((name) => name.endsWith('.txt'))
@@ -349,6 +364,7 @@ test('the wrapper repairs, retries once and restores itself', async () => {
   const original = sandbox.confine
   const restore = guard.wrap(sandbox)
   assert.notEqual(sandbox.confine, original)
+  assert.equal(guard.report.armed, true)
   const root = process.cwd()
   const confined = await sandbox.confine(['bash', '-lc', 'pwd'], { mode: 'workspace-write', workspaceRoot: root })
   assert.deepEqual(confined.argv, ['confined', 'bash', '-lc', 'pwd'])
@@ -356,6 +372,7 @@ test('the wrapper repairs, retries once and restores itself', async () => {
   assert.ok(calls.some((call) => call.args.includes('/grant')))
   restore()
   assert.equal(sandbox.confine, original)
+  assert.equal(guard.report.armed, false)
 })
 
 test('the wrapper leaves every other failure fail-closed', async () => {

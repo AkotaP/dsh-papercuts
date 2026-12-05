@@ -28,7 +28,7 @@ Detection is textual: the program text must mention the tool name. The cost:
 
 ## Host and system
 
-**Windows ACL repair** — the windows-acl sandbox writes the directory permissions and the integrity label in one system call, and the label requires `WRITE_OWNER`. When workspace-write preparation fails for a workspace, the plugin grants the signed-in user `(WD,WO)` on that workspace root and retries once.
+**Windows ACL repair** — the windows-acl sandbox writes the directory permissions and the integrity label in one system call, and the label requires `WRITE_OWNER`. When workspace-write preparation fails for a workspace, the plugin grants the signed-in user `(WO)` on that workspace root and retries once.
 
 - At most once per workspace per process.
 - The old ACL text is saved under `%DSH_HOME%\dsh-papercuts\acl-backups\` before the change.
