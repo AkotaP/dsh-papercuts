@@ -1,0 +1,9 @@
+# dsh-papercuts: one loader row named exactly like the package.
+# dsh-client-modules mounts a package browser half on the row whose specifier is
+# the package name, so both features and the Plugins-page entry ride this row.
+# config: {} keeps the row config an object from the start, so a switch write is
+# a volatile-only change the Host commits in place instead of remounting the row.
+- insert:
+    - id: dsh-papercuts
+      name: dsh-papercuts
+      config: {}
