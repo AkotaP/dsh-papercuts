@@ -121,9 +121,9 @@ test('the switch panel renders one collapsible card per layer', () => {
   const cards = tree.children.filter((child) => child !== null)
   assert.equal(cards.length, 3)
   assert.deepEqual(cards.map((card) => card.children[0].children[0].children[0].children[0]), ['layerUi', 'layerAgent', 'layerSystem'])
-  assert.deepEqual(cards.map((card) => card.children[1].children.length), [1, 5, 1])
+  assert.deepEqual(cards.map((card) => card.children[1].children.length), [1, 5, 2])
   assert.deepEqual(cards.flatMap((card) => card.children[1].children.map((row) => row.children[0].children[0].children[0])), [
-    'layoutMemory', 'ptcAsk', 'ptcApproval', 'ptcJobs', 'ptcAgent', 'ptcTerminal', 'aclRepair',
+    'layoutMemory', 'ptcAsk', 'ptcApproval', 'ptcJobs', 'ptcAgent', 'ptcTerminal', 'aclRepair', 'tempRepair',
   ])
   for (const card of cards) {
     const head = card.children[0]

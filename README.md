@@ -33,12 +33,13 @@ PTC下，`run_code` 的预算默认 120 秒（上限 600 秒），到期会中�
 - 每个工作区每个进程最多一次。
 - 修复前把原 ACL 文本存到 `%DSH_HOME%\dsh-papercuts\acl-backups\`。
 - 修不了就原样报错。
+**Temp 目录修复（默认关闭）**：`%TEMP%` 只给“修改”权限时，沙箱建的私有临时目录也会缺「改所有者」，准备同样失败。打开后插件会给 Temp 根补可继承的 `(OI)(CI)(WO)` 并重试一次；这会作用到整棵 Temp 树，所以默认不打开。
 
 ## 健康检查
 
 ```
 GET http://127.0.0.1:<端口>/dsh-papercuts/health
-{"loaded":true,"features":{"layoutMemory":{"half":"client","enabled":true},"aclRepair":{"armed":true,"enabled":true,"repaired":[]},"ptc":{"patched":true,"options":{"ask":true,"approval":true,"jobs":true,"agent":true,"terminal":true}}}}
+{"loaded":true,"features":{"layoutMemory":{"half":"client","enabled":true},"aclRepair":{"armed":true,"enabled":true,"repaired":[]},"tempRepair":{"enabled":false,"repaired":[]},"ptc":{"patched":true,"options":{"ask":true,"approval":true,"jobs":true,"agent":true,"terminal":true}}}}
 ```
 
 ## 安装

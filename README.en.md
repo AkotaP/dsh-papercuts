@@ -33,12 +33,13 @@ Detection is textual: the program text must mention the tool name. The cost:
 - At most once per workspace per process.
 - The old ACL text is saved under `%DSH_HOME%\dsh-papercuts\acl-backups\` before the change.
 - If it cannot repair, the original error is rethrown unchanged.
+**Temp directory repair (off by default)** — when `%TEMP%` grants only Modify, the private temp directory inherits the same missing WriteOwner and preparation fails there too. With this switch on, the plugin grants the temp root an inheritable `(OI)(CI)(WO)` and retries once; it affects the whole temp tree, which is why it stays off.
 
 ## Health check
 
 ```
 GET http://127.0.0.1:<port>/dsh-papercuts/health
-{"loaded":true,"features":{"layoutMemory":{"half":"client","enabled":true},"aclRepair":{"armed":true,"enabled":true,"repaired":[]},"ptc":{"patched":true,"options":{"ask":true,"approval":true,"jobs":true,"agent":true,"terminal":true}}}}
+{"loaded":true,"features":{"layoutMemory":{"half":"client","enabled":true},"aclRepair":{"armed":true,"enabled":true,"repaired":[]},"tempRepair":{"enabled":false,"repaired":[]},"ptc":{"patched":true,"options":{"ask":true,"approval":true,"jobs":true,"agent":true,"terminal":true}}}}
 ```
 
 ## Install

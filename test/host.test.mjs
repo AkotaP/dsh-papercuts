@@ -108,7 +108,7 @@ function switchConfig(enabled = {}) {
   const ref = (value) => ({ get: () => value })
   const ptc = {}
   for (const key of ['ask', 'approval', 'jobs', 'agent', 'terminal']) ptc[key] = ref(enabled[key] !== false)
-  return { layoutMemory: ref(true), aclRepair: ref(true), ptc }
+  return { layoutMemory: ref(true), aclRepair: ref(true), tempRepair: ref(enabled.tempRepair === true), ptc }
 }
 
 /** Row config with exactly one PTC option on. */
@@ -185,6 +185,7 @@ test('the health route is anonymous, loopback friendly and reports every feature
   assert.deepEqual(body.features.layoutMemory, { half: 'client', enabled: true })
   assert.deepEqual(body.features.ptc, { patched: true, options: { ask: true, approval: true, jobs: true, agent: true, terminal: true } })
   assert.deepEqual(body.features.aclRepair, { armed: false, enabled: true, repaired: [] })
+  assert.deepEqual(body.features.tempRepair, { enabled: false, repaired: [] })
 })
 
 test('a profile without the services still loads and reports inactive features', async () => {
@@ -207,7 +208,7 @@ test('a profile without the services still loads and reports inactive features',
 test('the row config groups five PTC options and two standalone switches', async () => {
   const { Config } = await import(HOST)
   assert.equal(Config['~standard'].vendor, 'schemastery')
-  assert.deepEqual(Object.keys(Config.dict).sort(), ['aclRepair', 'layoutMemory', 'ptc'])
+  assert.deepEqual(Object.keys(Config.dict).sort(), ['aclRepair', 'layoutMemory', 'ptc', 'tempRepair'])
   assert.deepEqual(Object.keys(Config.dict.ptc.dict).sort(), ['agent', 'approval', 'ask', 'jobs', 'terminal'])
   const empty = Config['~standard'].validate(undefined)
   assert.equal(empty.issues, undefined)
@@ -215,6 +216,9 @@ test('the row config groups five PTC options and two standalone switches', async
     assert.equal(typeof empty.value[key].get, 'function')
     assert.equal(empty.value[key].get(), true)
   }
+  assert.equal(empty.value.tempRepair.get(), false, 'temp repair defaults to off')
+  assert.equal(Config.dict.tempRepair.meta.default, false)
+  assert.equal(Config['~standard'].validate({ tempRepair: true }).value.tempRepair.get(), true)
   for (const key of ['ask', 'approval', 'jobs', 'agent', 'terminal']) {
     assert.equal(typeof empty.value.ptc[key].get, 'function')
     assert.equal(empty.value.ptc[key].get(), true)
@@ -293,6 +297,46 @@ test('armed turns on only once the wrapper is installed', async () => {
   assert.equal(report.armed, false)
 })
 
+test('the temp repair stays off until its switch is on', async () => {
+  const { createAclGuard, isTempGrantFailure } = await import(HOST)
+  const tempFailure = () => {
+    const error = new Error('sandbox-local: windows-acl temp grant materialization failed: SetNamedSecurityInfoW failed with 5')
+    error.code = 'SANDBOX_PREPARATION_FAILED'
+    return error
+  }
+  assert.equal(isTempGrantFailure(tempFailure()), true)
+  assert.equal(isTempGrantFailure(preparationFailure()), false)
+  assert.equal(isTempGrantFailure(null), false)
+
+  const off = fakeCommands()
+  const offGuard = createAclGuard({ platform: 'win32', run: off.run, tempdir: () => 'C:\\Temp' })
+  const offSandbox = { async confine() { throw tempFailure() } }
+  offGuard.wrap(offSandbox)
+  await assert.rejects(offSandbox.confine([], { mode: 'workspace-write', workspaceRoot: process.cwd() }), /temp grant/)
+  assert.equal(off.calls.length, 0)
+
+  const on = fakeCommands()
+  const tempReport = { repaired: [] }
+  const guard = createAclGuard({ platform: 'win32', run: on.run, tempReport, tempdir: () => 'C:\\Temp', tempEnabled: () => true })
+  let calls = 0
+  const sandbox = {
+    async confine(argv) {
+      calls += 1
+      if (calls === 1) throw tempFailure()
+      return { argv, enforcement: 'partial' }
+    },
+  }
+  const restore = guard.wrap(sandbox)
+  const confined = await sandbox.confine(['cmd', '/c', 'exit', '0'], { mode: 'workspace-write', workspaceRoot: process.cwd() })
+  assert.deepEqual(confined.argv, ['cmd', '/c', 'exit', '0'])
+  assert.equal(calls, 2)
+  assert.deepEqual(tempReport.repaired, ['C:\\Temp'])
+  const grant = on.calls.find((call) => call.args.includes('/grant'))
+  assert.ok(grant !== undefined)
+  assert.deepEqual(grant.args, ['C:\\Temp', '/grant', '*S-1-5-21-976423000-1514336836-1992540057-1001:(OI)(CI)(WO)'])
+  restore()
+})
+
 test('the ACL repair follows its switch', async () => {
   const { createAclGuard } = await import(HOST)
   const { calls, run } = fakeCommands()
@@ -333,7 +377,7 @@ test('the repair grants WO to the signed-in SID and audits the old ACL', async (
   assert.equal(existsSync(directory), true)
   const audit = readdirSync(directory).filter((name) => name.endsWith('.txt'))
   assert.ok(audit.length > 0)
-  assert.ok(audit.some((name) => readFileSync(join(directory, name), 'utf8').includes('# workspace: ' + root)))
+  assert.ok(audit.some((name) => readFileSync(join(directory, name), 'utf8').includes('# target: ' + root)))
 })
 
 test('the repair is attempted once per workspace root', async () => {
