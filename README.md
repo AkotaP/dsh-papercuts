@@ -33,7 +33,9 @@ PTC下，`run_code` 的预算默认 120 秒（上限 600 秒），到期会中�
 - 每个工作区每个进程最多一次。
 - 修复前把原 ACL 文本存到 `%DSH_HOME%\dsh-papercuts\acl-backups\`。
 - 修不了就原样报错。
-**Temp 目录修复（默认关闭）**：`%TEMP%` 只给“修改”权限时，沙箱建的私有临时目录也会缺「改所有者」，准备同样失败。打开后插件会给 Temp 根补可继承的 `(OI)(CI)(WO)` 并重试一次；这会作用到整棵 Temp 树，所以默认不打开。
+
+**Temp 目录修复（默认关闭）**：`%TEMP%` 只给“修改”权限时，沙箱建的私有临时目录也会缺 `WRITE_OWNER`（`WO`），同样会导致工作区准备失败。
+打开后插件会给 Temp 根补可继承的 `(OI)(CI)(WO)` 并重试一次；这会作用到整棵 Temp 树，所以默认不打开。
 
 ## 健康检查
 
@@ -46,7 +48,7 @@ GET http://127.0.0.1:<端口>/dsh-papercuts/health
 
 > 安装会改 `%USERPROFILE%\.dsh`，确认后再做；装完通常自动重组，不用重启。
 
-仓库：<https://github.com/AkotaP/dsh-papercuts>
+仓库：[https://github.com/AkotaP/dsh-papercuts](https://github.com/AkotaP/dsh-papercuts)
 
 **插件页安装**：设置 → 插件 → 添加插件，填仓库地址 `https://github.com/AkotaP/dsh-papercuts`；装完确认 `dsh-papercuts` 为启用状态。
 
@@ -72,6 +74,7 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-papercu
 ```powershell
 node --test --test-isolation=none
 ```
+
 ## 兼容性
 
 - Node.js `>=20`，DSH `>=0.2.3-alpha.2`（`engines.dsh` 会被真实校验）

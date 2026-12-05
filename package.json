@@ -1,6 +1,6 @@
 {
   "name": "dsh-papercuts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH bundle of small friction fixes: remembers the sidebar and right-panel widths across reloads, and runs run_code programs that ask the user without a deadline.",
   "private": true,
   "type": "module",

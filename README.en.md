@@ -33,7 +33,9 @@ Detection is textual: the program text must mention the tool name. The cost:
 - At most once per workspace per process.
 - The old ACL text is saved under `%DSH_HOME%\dsh-papercuts\acl-backups\` before the change.
 - If it cannot repair, the original error is rethrown unchanged.
-**Temp directory repair (off by default)** — when `%TEMP%` grants only Modify, the private temp directory inherits the same missing WriteOwner and preparation fails there too. With this switch on, the plugin grants the temp root an inheritable `(OI)(CI)(WO)` and retries once; it affects the whole temp tree, which is why it stays off.
+
+**Temp directory repair (off by default)** — when `%TEMP%` grants only Modify, the private temp directory inherits the same missing `WRITE_OWNER` (`WO`), which also makes workspace preparation fail.
+With this switch on, the plugin grants the temp root an inheritable `(OI)(CI)(WO)` and retries once; it affects the whole temp tree, which is why it stays off.
 
 ## Health check
 
@@ -46,7 +48,7 @@ GET http://127.0.0.1:<port>/dsh-papercuts/health
 
 > Installing changes `%USERPROFILE%\.dsh`; confirm first. Profiles with HMR recompose after install, so no restart is needed.
 
-Repository: <https://github.com/AkotaP/dsh-papercuts>
+Repository: [https://github.com/AkotaP/dsh-papercuts](https://github.com/AkotaP/dsh-papercuts)
 
 **From the Plugins page**: Settings → Plugins → Add plugin, enter `https://github.com/AkotaP/dsh-papercuts`, and confirm `dsh-papercuts` is enabled afterwards.
 
