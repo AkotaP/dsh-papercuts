@@ -2,11 +2,15 @@
 
 A collection of personal-style patches for DSH. Each feature has its own switch and takes effect immediately.
 
+Settings live under **Settings → Plugins → dsh-papercuts**: the top of the page switches between the Interface, Tools and conversation, and Host and system tabs, and related options sit in collapsible groups.
+
 ## Interface
 
 **Remember layout widths** — record both widths when you drag the handles; restore them after a reload, a restart, or collapsing and expanding the sidebar.
 
 ## Tools and conversation
+
+### PTC waiting limits
 
 Under PTC, the `run_code` budget defaults to 120 s (ceiling 600 s). When it expires, the whole program is aborted — including things like questions and permission escalations that would block indefinitely in other modes.
 The plugin therefore removes only the extra PTC deadline and keeps each tool's own timing.
@@ -26,9 +30,22 @@ Detection is textual: the program text must mention the tool name. The cost:
 - any match lifts the deadline for the whole program, so a program that mentions these tools loses dead-loop protection;
 - programs that never mention them keep their behaviour and the 120 s / 600 s budget.
 
+### Composer keys (off by default)
+
+**Custom Enter keys** — when on, takes over the three Enter combinations in the composer; off keeps DSH native behavior. Defaults: Enter = Send, Ctrl+Enter = New line, Shift+Enter = Steer; each can be set to Send, New line, Steer, or Queue.
+
+- Send: ordinary send; while the agent is busy it follows the DSH busy-Enter preference (Queue by default).
+- New line: insert a line break at the caret.
+- Steer: steer into the running turn while busy; same as Send when idle.
+- Queue: queue for the next turn while busy; same as Send when idle.
+- Ctrl and Cmd are treated alike; open trigger menus (/ commands, @ references), IME composition, and Alt or Ctrl+Shift combinations still follow DSH's own logic.
+- New lines ride the editor's native line-break path through a synthetic Shift+Enter; Send, Steer, and Queue ride DSH's own submission path through a synthetic Enter. Nothing in DSH itself is modified.
+
 ## Host and system
 
-**Windows ACL repair** — the windows-acl sandbox writes the directory permissions and the integrity label in one system call, and the label requires `WRITE_OWNER`. When workspace-write preparation fails for a workspace, the plugin grants the signed-in user `(WO)` on that workspace root and retries once.
+### Windows sandbox permission repair
+
+**Workspace ACL repair** — the windows-acl sandbox writes the directory permissions and the integrity label in one system call, and the label requires `WRITE_OWNER`. When workspace-write preparation fails for a workspace, the plugin grants the signed-in user `(WO)` on that workspace root and retries once.
 
 - At most once per workspace per process.
 - The old ACL text is saved under `%DSH_HOME%\dsh-papercuts\acl-backups\` before the change.
@@ -41,7 +58,7 @@ With this switch on, the plugin grants the temp root an inheritable `(OI)(CI)(WO
 
 ```
 GET http://127.0.0.1:<port>/dsh-papercuts/health
-{"loaded":true,"features":{"layoutMemory":{"half":"client","enabled":true},"aclRepair":{"armed":true,"enabled":true,"repaired":[]},"tempRepair":{"enabled":false,"repaired":[]},"ptc":{"patched":true,"options":{"ask":true,"approval":true,"jobs":true,"agent":true,"terminal":true}}}}
+{"loaded":true,"features":{"layoutMemory":{"half":"client","enabled":true},"aclRepair":{"armed":true,"enabled":true,"repaired":[]},"tempRepair":{"enabled":false,"repaired":[]},"ptc":{"patched":true,"options":{"ask":true,"approval":true,"jobs":true,"agent":true,"terminal":true}},"keymap":{"half":"client","enabled":false,"enter":"send","ctrlEnter":"newline","shiftEnter":"steer"}}}
 ```
 
 ## Install
