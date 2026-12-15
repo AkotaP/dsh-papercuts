@@ -8,14 +8,15 @@ import { fileURLToPath } from 'node:url'
 /**
  * Load lib/client.js as a browser bundle.
  * @param {(name: string) => unknown} requireImpl - module-table stub.
+ * @param {Record<string, unknown>} [windowExtras] - extra browser-window fields (localStorage, observers…).
  * @returns {{ entry: { id: string, factory: Function }, module: Record<string, any> }} captured entry and exports.
  */
-export function loadClient(requireImpl) {
+export function loadClient(requireImpl, windowExtras = {}) {
   const path = fileURLToPath(new URL('../lib/client.js', import.meta.url))
   const code = readFileSync(path, 'utf8')
   let entry = null
   const loader = { load: (candidate) => { entry = candidate } }
-  new Function('window', code)({ __ModuleLoader__: loader })
+  new Function('window', code)({ __ModuleLoader__: loader, ...windowExtras })
   if (entry === null) throw new Error('client bundle did not call __ModuleLoader__.load')
   return { entry, module: entry.factory(requireImpl) }
 }

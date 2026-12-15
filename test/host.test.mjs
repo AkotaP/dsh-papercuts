@@ -108,7 +108,18 @@ function switchConfig(enabled = {}) {
   const ref = (value) => ({ get: () => value })
   const ptc = {}
   for (const key of ['ask', 'approval', 'jobs', 'agent', 'terminal']) ptc[key] = ref(enabled[key] !== false)
-  return { layoutMemory: ref(true), aclRepair: ref(true), tempRepair: ref(enabled.tempRepair === true), ptc }
+  return {
+    layoutMemory: ref(true),
+    aclRepair: ref(true),
+    tempRepair: ref(enabled.tempRepair === true),
+    ptc,
+    keymap: {
+      enabled: ref(enabled.keymap === true),
+      enter: ref('send'),
+      ctrlEnter: ref('newline'),
+      shiftEnter: ref('steer'),
+    },
+  }
 }
 
 /** Row config with exactly one PTC option on. */
@@ -186,6 +197,9 @@ test('the health route is anonymous, loopback friendly and reports every feature
   assert.deepEqual(body.features.ptc, { patched: true, options: { ask: true, approval: true, jobs: true, agent: true, terminal: true } })
   assert.deepEqual(body.features.aclRepair, { armed: false, enabled: true, repaired: [] })
   assert.deepEqual(body.features.tempRepair, { enabled: false, repaired: [] })
+  assert.deepEqual(body.features.keymap, {
+    half: 'client', enabled: false, enter: 'send', ctrlEnter: 'newline', shiftEnter: 'steer',
+  })
 })
 
 test('a profile without the services still loads and reports inactive features', async () => {
@@ -205,11 +219,12 @@ test('a profile without the services still loads and reports inactive features',
 })
 
 
-test('the row config groups five PTC options and two standalone switches', async () => {
+test('the row config groups five PTC options, three standalone switches and the keymap options', async () => {
   const { Config } = await import(HOST)
   assert.equal(Config['~standard'].vendor, 'schemastery')
-  assert.deepEqual(Object.keys(Config.dict).sort(), ['aclRepair', 'layoutMemory', 'ptc', 'tempRepair'])
+  assert.deepEqual(Object.keys(Config.dict).sort(), ['aclRepair', 'keymap', 'layoutMemory', 'ptc', 'tempRepair'])
   assert.deepEqual(Object.keys(Config.dict.ptc.dict).sort(), ['agent', 'approval', 'ask', 'jobs', 'terminal'])
+  assert.deepEqual(Object.keys(Config.dict.keymap.dict).sort(), ['ctrlEnter', 'enabled', 'enter', 'shiftEnter'])
   const empty = Config['~standard'].validate(undefined)
   assert.equal(empty.issues, undefined)
   for (const key of ['layoutMemory', 'aclRepair']) {
@@ -230,6 +245,22 @@ test('the row config groups five PTC options and two standalone switches', async
   assert.equal(off.value.layoutMemory.get(), false)
   assert.equal(Array.isArray(Config['~standard'].validate({ aclRepair: 'yes' }).issues), true)
   assert.equal(Array.isArray(Config['~standard'].validate({ ptc: { ask: 1 } }).issues), true)
+  assert.equal(empty.value.keymap.enabled.get(), false, 'keymap override defaults to off')
+  assert.equal(empty.value.keymap.enter.get(), 'send')
+  assert.equal(empty.value.keymap.ctrlEnter.get(), 'newline')
+  assert.equal(empty.value.keymap.shiftEnter.get(), 'steer')
+  for (const key of ['enabled', 'enter', 'ctrlEnter', 'shiftEnter']) {
+    assert.equal(Config.dict.keymap.dict[key].meta.volatile, true)
+  }
+  const custom = Config['~standard'].validate({ keymap: { enabled: true, enter: 'newline', ctrlEnter: 'send', shiftEnter: 'queue' } })
+  assert.equal(custom.issues, undefined)
+  assert.equal(custom.value.keymap.enabled.get(), true)
+  assert.equal(custom.value.keymap.enter.get(), 'newline')
+  assert.equal(custom.value.keymap.ctrlEnter.get(), 'send')
+  assert.equal(custom.value.keymap.shiftEnter.get(), 'queue')
+  assert.equal(Array.isArray(Config['~standard'].validate({ keymap: { enter: 'warp' } }).issues), true)
+  assert.equal(Array.isArray(Config['~standard'].validate({ keymap: { enabled: 'yes' } }).issues), true)
+  assert.equal(Array.isArray(Config['~standard'].validate({ keymap: [] }).issues), true)
   assert.match(JSON.stringify(Config.toJSON()), /\"volatile\":true/)
 })
 

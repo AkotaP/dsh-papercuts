@@ -3,13 +3,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { emitPointer, fakeEnvironment, fakeFrame, fakeReact, loadClient, memoryStorage } from './harness.mjs'
 
-function load() {
+function load(windowExtras = {}) {
   const react = fakeReact()
   const { entry, module } = loadClient((name) => {
     if (name === 'react') return react.api
     if (name === '@deepseek-ai/dsh-client-ui-primitives') return { Switch: function FakeSwitch(props) { return props } }
     throw new Error('unexpected module request: ' + name)
-  })
+  }, windowExtras)
   return { entry, module, react }
 }
 
@@ -76,6 +76,7 @@ test('apply registers one invisible probe into shell.overlay', () => {
   assert.equal(react.effects.length, 1)
   assert.deepEqual(react.effects[0].deps, [injected.attach])
   assert.ok(effects.some(entry => entry.label === 'papercuts: teardown'))
+  assert.ok(effects.some(entry => entry.label === 'papercuts: keymap teardown'))
   assert.ok(effects.some(entry => entry.label === 'papercuts: probe'))
   assert.ok(effects.some(entry => entry.label === 'papercuts: switches'))
   const panel = registrations.find(entry => entry.options?.name === 'plugins.bundle.config')
@@ -115,26 +116,122 @@ test('the switch store follows the shared form and detaches cleanly', async () =
   assert.equal(snapshots.length, 2)
 })
 
-test('the switch panel renders one collapsible card per layer', () => {
+test('the switch panel tabs between modules and renders only the active one', () => {
   const { module } = load()
   const tree = module.__internals.FeatureSwitches({ view: 'page', t: (key) => key })
-  const cards = tree.children.filter((child) => child !== null)
-  assert.equal(cards.length, 3)
-  assert.deepEqual(cards.map((card) => card.children[0].children[0].children[0].children[0]), ['layerUi', 'layerAgent', 'layerSystem'])
-  assert.deepEqual(cards.map((card) => card.children[1].children.length), [1, 5, 2])
-  assert.deepEqual(cards.flatMap((card) => card.children[1].children.map((row) => row.children[0].children[0].children[0])), [
-    'layoutMemory', 'ptcAsk', 'ptcApproval', 'ptcJobs', 'ptcAgent', 'ptcTerminal', 'aclRepair', 'tempRepair',
-  ])
-  for (const card of cards) {
-    const head = card.children[0]
-    assert.equal(head.type, 'button')
-    assert.equal(head.props['aria-expanded'], true)
-  }
-  const control = cards[1].children[1].children[0].children[1].children[0]
+  const parts = tree.children.filter((child) => child !== null)
+  assert.equal(parts.length, 2)
+  const tabs = parts[0]
+  assert.equal(tabs.props.className, 'dsh-papercuts-tabs')
+  assert.equal(tabs.props.role, 'tablist')
+  assert.deepEqual(tabs.children.map((tab) => tab.children[0]), ['layerUi', 'layerAgent', 'layerSystem'])
+  assert.deepEqual(tabs.children.map((tab) => tab.props['aria-selected']), [true, false, false])
+  const panel = parts[1]
+  assert.equal(panel.type, 'section')
+  assert.equal(panel.props.className, 'dsh-papercuts-card')
+  assert.equal(panel.props.role, 'tabpanel')
+  assert.equal(panel.children[0].children[0].children[0], 'layerUi')
+  const rows = panel.children[1].children
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].children[0].children[0].children[0], 'layoutMemory')
+  const control = rows[0].children[1].children[0]
   assert.equal(typeof control.type, 'function')
   assert.equal(control.props.checked, true)
   assert.equal(control.props.disabled, true)
   assert.equal(module.__internals.FeatureSwitches({ view: 'summary', t: (key) => key }), null)
+})
+
+test('the conversation module groups PTC and keymap under collapsible entries', () => {
+  const storage = memoryStorage({ 'dsh-papercuts.module.v1': 'agent' })
+  {
+    const { module } = load({ localStorage: storage })
+    const tree = module.__internals.FeatureSwitches({ view: 'page', t: (key) => key })
+    const panel = tree.children.filter((child) => child !== null)[1]
+    assert.equal(panel.children[0].children[0].children[0], 'layerAgent')
+    const groups = panel.children[1].children
+    assert.equal(groups.length, 2)
+    assert.equal(groups[0].children[0].props.className, 'dsh-papercuts-groupHead')
+    assert.equal(groups[0].children[0].props['aria-expanded'], true)
+    assert.equal(groups[0].children[0].children[0].children[0].children[0], 'groupPtc')
+    assert.equal(groups[0].children[1].children.length, 5)
+    assert.deepEqual(groups[0].children[1].children.map((row) => row.children[0].children[0].children[0]), [
+      'ptcAsk', 'ptcApproval', 'ptcJobs', 'ptcAgent', 'ptcTerminal',
+    ])
+    assert.equal(groups[1].children[0].children[0].children[0].children[0], 'groupKeymap')
+    const keymapRows = groups[1].children[1].children
+    assert.deepEqual(keymapRows.map((row) => row.children[0].children[0].children[0]), [
+      'keymapEnabled', 'keymapEnter', 'keymapCtrlEnter', 'keymapShiftEnter',
+    ])
+    const switchControl = keymapRows[0].children[1].children[0]
+    assert.equal(typeof switchControl.type, 'function')
+    assert.equal(switchControl.props.checked, true)
+    assert.equal(switchControl.props.disabled, true)
+    const selectControl = keymapRows[1].children[1].children[0]
+    assert.equal(selectControl.type, module.__internals.BehaviorSelect)
+    assert.equal(selectControl.props.value, 'send')
+    assert.equal(selectControl.props.disabled, true)
+    assert.deepEqual(selectControl.props.options.map((option) => option.id), ['send', 'newline', 'steer', 'queue'])
+    assert.deepEqual(selectControl.props.options.map((option) => option.label), ['behaviorSend', 'behaviorNewline', 'behaviorSteer', 'behaviorQueue'])
+    const select = module.__internals.BehaviorSelect(selectControl.props)
+    assert.equal(select.type, 'select')
+    assert.equal(select.props.value, 'send')
+    assert.equal(select.props.disabled, true)
+    assert.deepEqual(select.children.map((option) => option.props.value), ['send', 'newline', 'steer', 'queue'])
+    assert.equal(keymapRows[2].children[1].children[0].props.value, 'newline')
+    assert.equal(keymapRows[3].children[1].children[0].props.value, 'steer')
+
+    storage.setItem('dsh-papercuts.cards.v1', JSON.stringify({ keymap: true }))
+    const collapsedTree = module.__internals.FeatureSwitches({ view: 'page', t: (key) => key })
+    const collapsedPanel = collapsedTree.children.filter((child) => child !== null)[1]
+    const collapsedKeymap = collapsedPanel.children[1].children[1]
+    assert.equal(collapsedKeymap.children[0].props['aria-expanded'], false)
+    assert.equal(collapsedKeymap.children[1], null)
+
+    storage.setItem('dsh-papercuts.module.v1', 'system')
+    const systemTree = module.__internals.FeatureSwitches({ view: 'page', t: (key) => key })
+    const systemPanel = systemTree.children.filter((child) => child !== null)[1]
+    assert.equal(systemPanel.children[0].children[0].children[0], 'layerSystem')
+    const systemGroups = systemPanel.children[1].children
+    assert.equal(systemGroups.length, 1)
+    assert.equal(systemGroups[0].children[0].children[0].children[0].children[0], 'groupAcl')
+    assert.deepEqual(systemGroups[0].children[1].children.map((row) => row.children[0].children[0].children[0]), [
+      'aclRepair', 'tempRepair',
+    ])
+  }
+})
+
+test('the keymap select uses the theme-aware primitives menu when available', () => {
+  const react = fakeReact()
+  const { module } = loadClient((name) => {
+    if (name === 'react') return react.api
+    if (name === '@deepseek-ai/dsh-client-ui-primitives') {
+      return {
+        Switch: function FakeSwitch(props) { return props },
+        Menu: function FakeMenu(props) { return props },
+        IconChevronDownOutlineRegular: function FakeChevron(props) { return props },
+      }
+    }
+    throw new Error('unexpected module request: ' + name)
+  })
+  const options = [
+    { id: 'send', label: '发送' },
+    { id: 'newline', label: '换行' },
+    { id: 'steer', label: '插话' },
+    { id: 'queue', label: '排队' },
+  ]
+  const element = module.__internals.BehaviorSelect({
+    label: '回车', value: 'newline', options, disabled: false, onChange: () => {},
+  })
+  assert.equal(element.type.name, 'FakeMenu')
+  assert.equal(element.props.open, false)
+  assert.equal(element.props.selectedId, 'newline')
+  assert.deepEqual(element.props.items, options)
+  assert.equal(element.props.align, 'end')
+  assert.equal(element.props.portal, true)
+  assert.equal(element.props.anchor.type, 'button')
+  assert.equal(element.props.anchor.props['aria-label'], '回车')
+  assert.equal(element.props.anchor.props.disabled, false)
+  assert.equal(element.props.anchor.children[0].children[0], '换行')
 })
 test('the card stylesheet replaces the tag a previous load left behind', () => {
   const { module } = load()
@@ -409,4 +506,218 @@ test('controller degrades to record-only without layout actions', () => {
   env.flushFrames()
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE_KEY)), { v: 1, left: 360, right: null })
   controller.stop()
+})
+
+function keyEvent(overrides = {}) {
+  return {
+    key: 'Enter', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false,
+    repeat: false, isComposing: false, keyCode: 13, target: null,
+    prevented: false, stopped: false, immediate: false,
+    preventDefault() { this.prevented = true },
+    stopPropagation() { this.stopped = true },
+    stopImmediatePropagation() { this.immediate = true },
+    getModifierState: () => false,
+    ...overrides,
+  }
+}
+
+function keymapEnv(options = {}) {
+  const docListeners = []
+  const execCalls = []
+  let menuOpen = false
+  const doc = {
+    querySelector: (selector) => (selector === '[data-menu-material]' && menuOpen ? {} : null),
+    addEventListener: (type, handler, capture) => docListeners.push({ type, handler, capture }),
+    removeEventListener: (type, handler, capture) => {
+      const index = docListeners.findIndex(entry => entry.type === type && entry.handler === handler && entry.capture === capture)
+      if (index !== -1) docListeners.splice(index, 1)
+    },
+    execCommand: (command, ui, value) => {
+      execCalls.push([command, ui, value])
+      return options.execResult !== undefined ? options.execResult : true
+    },
+  }
+  class FakeKeyboardEvent {
+    constructor(type, init) {
+      this.type = type
+      Object.assign(this, init)
+      this.prevented = false
+    }
+    preventDefault() { this.prevented = true }
+  }
+  class FakeInputEvent {
+    constructor(type, init) { this.type = type; Object.assign(this, init) }
+  }
+  const dispatched = []
+  const root = {
+    isContentEditable: true,
+    textContent: options.text !== undefined ? options.text : 'hello',
+    attrs: new Set(options.attrs ?? []),
+    hasAttribute(name) { return this.attrs.has(name) },
+    getAttribute(name) { return name === 'contenteditable' ? 'true' : null },
+    closest(selector) { return selector === '[data-composer-input]' ? this : null },
+    dispatchEvent(event) {
+      dispatched.push(event)
+      if (typeof options.onDispatch === 'function') options.onDispatch(event)
+      return true
+    },
+  }
+  const win = { KeyboardEvent: FakeKeyboardEvent, InputEvent: FakeInputEvent }
+  const config = options.config ?? { enabled: true, enter: 'send', ctrlEnter: 'newline', shiftEnter: 'steer' }
+  const busy = { value: options.busyEnter ?? 'queue' }
+  const { createKeymapController } = internals()
+  const controller = createKeymapController({
+    doc, win, getConfig: () => config, getBusyEnter: () => busy.value,
+  })
+  return {
+    doc, win, root, controller, config, busy, docListeners, execCalls, dispatched,
+    setMenuOpen: (value) => { menuOpen = value },
+  }
+}
+
+test('keymap config defaults are off and invalid behavior values fall back', () => {
+  const { readKeymap, KEYMAP_DEFAULTS } = internals()
+  assert.deepEqual(readKeymap(undefined), KEYMAP_DEFAULTS)
+  assert.deepEqual(readKeymap({ value: { keymap: { enabled: true } } }), {
+    enabled: true, enter: 'send', ctrlEnter: 'newline', shiftEnter: 'steer',
+  })
+  assert.equal(readKeymap({ value: { keymap: { enabled: true, enter: 'warp' } } }).enter, 'send')
+  assert.equal(readKeymap({ value: { keymap: { enabled: 'yes' } } }).enabled, false)
+  assert.equal(readKeymap({ value: { keymap: { enabled: true, ctrlEnter: 'queue', shiftEnter: 'newline' } } }).ctrlEnter, 'queue')
+})
+
+test('Enter gestures classify plain, Ctrl/Cmd and Shift combinations', () => {
+  const { classifyEnterGesture } = internals()
+  assert.equal(classifyEnterGesture(keyEvent()), 'enter')
+  assert.equal(classifyEnterGesture(keyEvent({ ctrlKey: true })), 'ctrlEnter')
+  assert.equal(classifyEnterGesture(keyEvent({ metaKey: true })), 'ctrlEnter')
+  assert.equal(classifyEnterGesture(keyEvent({ shiftKey: true })), 'shiftEnter')
+  assert.equal(classifyEnterGesture(keyEvent({ shiftKey: true, ctrlKey: true })), null)
+  assert.equal(classifyEnterGesture(keyEvent({ ctrlKey: true, metaKey: true })), null)
+  assert.equal(classifyEnterGesture(keyEvent({ altKey: true })), null)
+  assert.equal(classifyEnterGesture(keyEvent({ key: 'a' })), null)
+  assert.equal(classifyEnterGesture(keyEvent({ getModifierState: (name) => name === 'AltGraph' })), null)
+})
+
+test('a disabled keymap switch leaves every Enter gesture to DSH', () => {
+  const env = keymapEnv({ config: { enabled: false, enter: 'newline', ctrlEnter: 'newline', shiftEnter: 'newline' } })
+  const event = keyEvent({ target: env.root })
+  env.controller.handleKeyDown(event)
+  assert.equal(event.prevented, false)
+  assert.equal(env.dispatched.length, 0)
+  assert.equal(env.execCalls.length, 0)
+})
+
+test('the enabled keymap intercepts gestures and applies the configured behavior', () => {
+  const env = keymapEnv({ text: 'hello' })
+  const plain = keyEvent({ target: env.root })
+  env.controller.handleKeyDown(plain)
+  assert.equal(plain.prevented, true)
+  assert.equal(plain.immediate, true)
+  assert.equal(env.dispatched.length, 1)
+  assert.equal(env.dispatched[0].key, 'Enter')
+  assert.equal(env.dispatched[0].ctrlKey, false)
+  assert.equal(env.dispatched[0].shiftKey, false)
+
+  env.dispatched.length = 0
+  const ctrl = keyEvent({ target: env.root, ctrlKey: true })
+  env.controller.handleKeyDown(ctrl)
+  assert.equal(ctrl.prevented, true)
+  assert.equal(env.dispatched.length, 1)
+  assert.equal(env.dispatched[0].key, 'Enter')
+  assert.equal(env.dispatched[0].shiftKey, true, 'newline rides DSH native Shift+Enter line-break handling')
+  assert.equal(env.dispatched[0].ctrlKey, false)
+
+  env.dispatched.length = 0
+  const shift = keyEvent({ target: env.root, shiftKey: true })
+  env.controller.handleKeyDown(shift)
+  assert.equal(shift.prevented, true)
+  assert.equal(env.dispatched.length, 1)
+  assert.equal(env.dispatched[0].ctrlKey, true, 'steer while busyEnter is queue uses accelerated Enter')
+})
+
+test('queue and steer resolve the synthetic Enter flag under the busy-Enter preference', () => {
+  const run = (action, busyEnter, text) => {
+    const env = keymapEnv({
+      config: { enabled: true, enter: action, ctrlEnter: 'newline', shiftEnter: 'newline' },
+      busyEnter,
+      text,
+    })
+    env.controller.handleKeyDown(keyEvent({ target: env.root }))
+    return env.dispatched[0].ctrlKey
+  }
+  assert.equal(run('queue', 'queue', 'hi'), false)
+  assert.equal(run('queue', 'steer', 'hi'), true)
+  assert.equal(run('steer', 'queue', 'hi'), true)
+  assert.equal(run('steer', 'steer', 'hi'), false)
+  assert.equal(run('steer', 'queue', ''), true, 'empty draft steer keeps the queue-steer gesture')
+  assert.equal(run('queue', 'steer', ''), false, 'empty draft queue must not steer the queue')
+})
+
+test('the keymap stands aside during composition, open menus and non-composer targets', () => {
+  const composing = keymapEnv()
+  const composingEvent = keyEvent({ target: composing.root, isComposing: true })
+  composing.controller.handleKeyDown(composingEvent)
+  assert.equal(composingEvent.prevented, false)
+  const legacy = keyEvent({ target: composing.root, keyCode: 229 })
+  composing.controller.handleKeyDown(legacy)
+  assert.equal(legacy.prevented, false)
+  const marking = keymapEnv({ attrs: ['data-composer-composing'] })
+  const markingEvent = keyEvent({ target: marking.root })
+  marking.controller.handleKeyDown(markingEvent)
+  assert.equal(markingEvent.prevented, false)
+  const menu = keymapEnv()
+  menu.setMenuOpen(true)
+  const menuEvent = keyEvent({ target: menu.root })
+  menu.controller.handleKeyDown(menuEvent)
+  assert.equal(menuEvent.prevented, false)
+  const outside = keymapEnv()
+  const outsideEvent = keyEvent({ target: { closest: () => null } })
+  outside.controller.handleKeyDown(outsideEvent)
+  assert.equal(outsideEvent.prevented, false)
+  const inert = keymapEnv({ attrs: [] })
+  inert.root.isContentEditable = false
+  inert.root.getAttribute = () => 'false'
+  const inertEvent = keyEvent({ target: inert.root })
+  inert.controller.handleKeyDown(inertEvent)
+  assert.equal(inertEvent.prevented, false)
+})
+
+test('sends ignore key repeat while newline keeps its own synthetic gesture', () => {
+  const repeat = keymapEnv()
+  const repeated = keyEvent({ target: repeat.root, repeat: true })
+  repeat.controller.handleKeyDown(repeated)
+  assert.equal(repeated.prevented, true)
+  assert.equal(repeat.dispatched.length, 0)
+  const newline = keymapEnv({
+    config: { enabled: true, enter: 'newline', ctrlEnter: 'newline', shiftEnter: 'newline' },
+  })
+  newline.controller.handleKeyDown(keyEvent({ target: newline.root, repeat: true }))
+  assert.equal(newline.dispatched.length, 1)
+  assert.equal(newline.dispatched[0].shiftKey, true)
+})
+
+test('the synthetic Enter is not intercepted a second time and stop removes the listener', () => {
+  const env = keymapEnv({
+    onDispatch: () => {
+      for (const entry of [...env.docListeners]) entry.handler(keyEvent({ target: env.root }))
+    },
+  })
+  env.controller.start()
+  assert.equal(env.docListeners.length, 1)
+  assert.equal(env.docListeners[0].type, 'keydown')
+  assert.equal(env.docListeners[0].capture, true)
+  env.docListeners[0].handler(keyEvent({ target: env.root }))
+  assert.equal(env.dispatched.length, 1, 'the synthetic keydown must not recurse')
+  env.controller.stop()
+  assert.equal(env.docListeners.length, 0)
+})
+
+test('readBusyEnter follows the conversation form and falls back to queue', () => {
+  const { readBusyEnter } = internals()
+  assert.equal(readBusyEnter(undefined), 'queue')
+  assert.equal(readBusyEnter({ get: () => ({ getSnapshot: () => ({ value: { busyEnter: 'steer' } }) }) }), 'steer')
+  assert.equal(readBusyEnter({ get: () => ({ getSnapshot: () => ({ value: { busyEnter: 'queue' } }) }) }), 'queue')
+  assert.equal(readBusyEnter({ get: () => ({ getSnapshot: () => ({ value: undefined }) }) }), 'queue')
+  assert.equal(readBusyEnter({ get: () => { throw new Error('missing') } }), 'queue')
 })
